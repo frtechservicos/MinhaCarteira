@@ -4,7 +4,7 @@
 
 | Etapa | Entrega | Status |
 | --- | --- | --- |
-| 0. Ponto seguro | Tag `v2.1-baseline`, README, CHANGELOG, `docs/`, `.gitignore` | Em revisão |
+| 0. Ponto seguro | Branch `backup/v2.1-baseline` (ponto de restauração), README, CHANGELOG, `docs/`, `.gitignore` | Em revisão |
 | 1. Blindagem local | Aviso de falha ao salvar, validação da importação, backup automático antes de ações destrutivas, sincronização entre abas, correção do mês, escape de HTML, categoria duplicada, armazenamento persistente | Em revisão |
 | 2. Organização e testes | Separar CSS e módulos JS sem mudar comportamento; testes automatizados das regras de negócio; comparação de telas com a versão anterior | Pendente |
 | 3. PWA | `manifest.json`, service worker, instalação e uso offline no iPhone e Android | Pendente |

@@ -24,4 +24,4 @@ Registro no formato: contexto, decisão, consequências. As mais recentes ficam 
 
 **Contexto:** o Fluxo já tem muitas funcionalidades e regras financeiras validadas no uso.
 **Decisão:** manter HTML, CSS e JavaScript sem framework nem build. Mudanças estruturais acontecem por extração gradual, comparando as telas com a versão anterior para garantir os mesmos valores.
-**Consequências:** a tag `v2.1-baseline` é o ponto de restauração. Cada etapa é entregue por pull request.
+**Consequências:** o branch `backup/v2.1-baseline` (commit `7fbbce6`) é o ponto de restauração. Cada etapa é entregue por pull request.

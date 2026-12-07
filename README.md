@@ -43,4 +43,4 @@ python3 -m http.server 8000
 
 ## Ponto de restauração
 
-A tag `v2.1-baseline` marca a versão anterior a qualquer mudança desta fase de evolução (commit `7fbbce6`, 08/11/2026). Para voltar a ela, basta publicar o `index.html` dessa tag.
+O branch `backup/v2.1-baseline` guarda a versão anterior a qualquer mudança desta fase de evolução (commit `7fbbce6`, 08/11/2026). Para voltar a ela, basta publicar o `index.html` desse branch. Ele não deve receber commits.
