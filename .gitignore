@@ -1,0 +1,25 @@
+# sistema
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# editores
+.vscode/
+.idea/
+
+# dependências e artefatos locais (para quando houver testes/ferramentas)
+node_modules/
+test-results/
+playwright-report/
+coverage/
+
+# backups e dados pessoais nunca vão para o repositório
+fluxo-backup-*.json
+*.backup.json
+
+# credenciais
+.env
+.env.*
+*.pem
+*.key

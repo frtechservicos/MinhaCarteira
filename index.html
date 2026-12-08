@@ -894,6 +894,12 @@
     white-space:nowrap;
   }
   .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  /* aviso de erro (ex.: falha ao salvar): quebra linha e usa a cor de despesa */
+  .toast.error{
+    white-space:normal; max-width:min(92vw, 460px); text-align:center;
+    border-radius:var(--radius-m); border-color:var(--expense); color:var(--text);
+    background:var(--expense-dim); line-height:1.4;
+  }
 
   @media (max-width:768px){ ::-webkit-scrollbar{display:none;} }
   @media (min-width:769px){
@@ -1314,16 +1320,41 @@
         return v ? JSON.parse(v) : null;
       }catch(e){ return null; }
     },
+    // Retorna true se gravou. Em caso de falha (cota cheia, modo privado, erro do
+    // navegador) avisa o usuário em vez de fingir que salvou.
     async set(key, value){
       try{
         if (window.storage){
           const r = await window.storage.set(key, JSON.stringify(value));
-          if (r) return;
+          if (r) return true;
         }
       }catch(e){ /* fall through to localStorage */ }
-      try{ localStorage.setItem(key, JSON.stringify(value)); }catch(e){ /* ignore */ }
+      try{
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      }catch(e){
+        reportSaveError(e);
+        return false;
+      }
     }
   };
+
+  /* ---------------- falha de gravação: aviso que não é encoberto ---------------- */
+  let saveErrorUntil = 0;
+  function reportSaveError(err){
+    try{ console.error('[Fluxo] Falha ao salvar no navegador:', err); }catch(e){}
+    const quota = err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014);
+    const msg = quota
+      ? 'Não foi possível salvar: o armazenamento do navegador está cheio. Exporte um backup em Ajustes.'
+      : 'Não foi possível salvar no navegador. Exporte um backup em Ajustes antes de continuar.';
+    saveErrorUntil = Date.now() + 8000;
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show', 'error');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { t.classList.remove('show', 'error'); }, 8000);
+  }
 
   // Base de dados limpa: novo "namespace" (v2). Os dados da versão antiga
   // continuam salvos nas chaves 'fluxo_*' do navegador e podem ser trazidos
@@ -1393,13 +1424,16 @@
   // Sem dados de exemplo: o app começa vazio.
   const SEED_TRANSACTIONS = [];
 
+  function firstOfMonth(d){ return new Date(d.getFullYear(), d.getMonth(), 1); }
+
   let state = {
     transactions: [],
     targets: {...DEFAULT_TARGETS},
     categories: {...DEFAULT_CATEGORIES},
     accounts: [...DEFAULT_ACCOUNTS],
     investments: [],
-    currentMonth: new Date(),
+    // sempre o dia 1 do mês: com o dia de hoje (29–31), setMonth() pulava meses
+    currentMonth: firstOfMonth(new Date()),
     activeTab: 'resumo',
     formType: 'despesa',
     paymentMethod: 'pix',
@@ -1575,7 +1609,10 @@
   }
 
   function toast(msg){
+    // um aviso de falha ao salvar não pode ser encoberto por "Lançamento salvo"
+    if (Date.now() < saveErrorUntil) return;
     const t = document.getElementById('toast');
+    t.classList.remove('error');
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toast._t);
@@ -1592,7 +1629,7 @@
     const people = await Storage.get(PEOPLE_KEY);
     const cards = await Storage.get(CARDS_KEY);
     state.cards = Array.isArray(cards) ? cards : [];
-    if (people && Array.isArray(people.people) && people.people.length >= 1) state.people = { people: people.people };
+    if (people && Array.isArray(people.people) && people.people.length >= 1) state.people = { people: normalizePeople(people.people) };
     state.targets = targets && typeof targets === 'object' ? targets : {...DEFAULT_TARGETS};
     state.categories = categories && typeof categories === 'object' ? categories : {...DEFAULT_CATEGORIES};
     state.accounts = Array.isArray(accounts) ? accounts : [...DEFAULT_ACCOUNTS];
@@ -2039,10 +2076,20 @@
     listEl.innerHTML = html + (list.length > MAX ? `<p class="proj-note" style="text-align:center; margin-top:8px;">Mostrando os ${MAX} mais recentes de ${list.length}. Use os filtros pra refinar.</p>` : '');
   }
 
+  // Escapa também aspas: o resultado é usado dentro de atributos (value="…", data-*="…").
+  // A versão anterior (textContent → innerHTML) não escapava aspas.
+  const HTML_ESC = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' };
   function escapeHtml(s){
-    const d = document.createElement('div');
-    d.textContent = s;
-    return d.innerHTML;
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => HTML_ESC[c]);
+  }
+  // cores vêm de dados (inclusive de backups importados) e vão para atributos style
+  const isSafeColor = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c);
+  // ids vão para atributos data-*: só letras, números, _ e -
+  const isSafeId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+  const isISODate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00'));
+  function normalizePeople(list){
+    return list.map((p, i) => ({ ...p, name: String(p.name || ('Pessoa ' + (i + 1))).slice(0, 24),
+      color: isSafeColor(p.color) ? p.color : PERSON_COLORS[i % PERSON_COLORS.length] }));
   }
 
   function bucketOptionsHtml(selected){
@@ -2067,7 +2114,7 @@
       return `
         <div class="manage-row">
           <span class="name">${escapeHtml(cat)}</span>
-          <span class="bucket-tag">${state.categories[cat]}</span>
+          <span class="bucket-tag">${escapeHtml(state.categories[cat])}</span>
           <button type="button" class="icon-btn" data-cat-edit="${escapeHtml(cat)}" aria-label="Editar categoria">${ICON_EDIT}</button>
           <button type="button" class="icon-btn danger" data-cat-del="${escapeHtml(cat)}" aria-label="Excluir categoria">${ICON_DEL}</button>
         </div>`;
@@ -2169,7 +2216,7 @@
       <div class="position-card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
           <span style="font-weight:600; font-size:14px;">${escapeHtml(position.name)}</span>
-          <span class="bucket-tag">${position.category}</span>
+          <span class="bucket-tag">${escapeHtml(position.category)}</span>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px;">
           <div>
@@ -2575,16 +2622,7 @@
     }
 
     document.getElementById('exportBtn').addEventListener('click', () => {
-      const data = JSON.stringify({version: 2, people: state.people, cards: state.cards, transactions: state.transactions, targets: state.targets, categories: state.categories, accounts: state.accounts, investments: state.investments}, null, 2);
-      const blob = new Blob([data], {type:'application/json'});
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'fluxo-backup-' + todayISO() + '.json';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadBackup();
       toast('Backup exportado');
     });
 
@@ -2597,9 +2635,25 @@
       if (!file) return;
       let data;
       try{ data = JSON.parse(await file.text()); }
-      catch(err){ toast('Arquivo inválido'); e.target.value = ''; return; }
+      catch(err){ toast('Arquivo inválido: não é um JSON'); e.target.value = ''; return; }
       e.target.value = '';
-      const incoming = Array.isArray(data.transactions) ? data.transactions : [];
+      // valida antes de tocar em qualquer dado: um arquivo ruim não pode travar o app
+      const checked = validateBackup(data);
+      if (!checked.ok){
+        await choose({ title: 'Não dá para importar este arquivo', text: checked.error,
+          options: [{ label: 'Entendi', value: null, cls: 'btn-ghost' }] });
+        return;
+      }
+      data = checked.data;
+      if (checked.skipped.length){
+        const go = await choose({
+          title: 'Alguns lançamentos têm problema',
+          text: `${checked.skipped.length} lançamento(s) do arquivo estão incompletos (sem data, valor ou tipo válidos) e serão ignorados. Os outros ${data.transactions.length} podem ser importados.`,
+          options: [{ label: 'Importar os válidos', value: true, cls: 'btn-primary' }, { label: 'Cancelar', value: null, cls: 'btn-ghost', muted: true }]
+        });
+        if (!go) return;
+      }
+      const incoming = data.transactions;
 
       const mode = await choose({
         title: 'Importar backup',
@@ -2639,12 +2693,14 @@
       }
 
       if (mode === 'replace'){
+        // cópia de segurança do que existe hoje, antes de substituir
+        downloadBackup('antes-de-importar');
         state.transactions = txns;
         if (data.targets) state.targets = data.targets;
         if (data.categories) state.categories = data.categories;
         if (Array.isArray(data.accounts)) state.accounts = data.accounts;
         if (Array.isArray(data.investments)) state.investments = data.investments;
-        if (data.people && Array.isArray(data.people.people) && data.people.people.length) state.people = { people: data.people.people };
+        if (data.people && Array.isArray(data.people.people) && data.people.people.length) state.people = { people: normalizePeople(data.people.people) };
         if (Array.isArray(data.cards)) state.cards = data.cards;
       } else {
         const ids = new Set(state.transactions.map(t => t.id));
@@ -2653,7 +2709,7 @@
         Object.entries(data.categories || {}).forEach(([c, b]) => { if (!(c in state.categories)) state.categories[c] = b; });
         (data.accounts || []).forEach(a => { if (!state.accounts.some(x => x.toLowerCase() === String(a).toLowerCase())) state.accounts.push(a); });
         (data.cards || []).forEach(c => { if (!cardByAccount(c.account)) state.cards.push(c); });
-        ((data.people && data.people.people) || []).forEach(p => { if (!people().some(x => x.id === p.id)) people().push(p); });
+        normalizePeople((data.people && data.people.people) || []).forEach(p => { if (!people().some(x => x.id === p.id)) people().push(p); });
         const invIds = new Set(state.investments.map(i => i.id));
         (data.investments || []).forEach(i => { if (!invIds.has(i.id)) state.investments.push(i); });
         txns = fresh;
@@ -2667,7 +2723,8 @@
     });
 
     document.getElementById('resetBtn').addEventListener('click', async () => {
-      if (confirm('Apagar todos os lançamentos? Essa ação não pode ser desfeita.')){
+      if (confirm('Apagar todos os lançamentos? Antes disso, vamos baixar um backup com tudo o que existe hoje.')){
+        downloadBackup('antes-de-apagar');
         state.transactions = [];
         await saveTxns();
         toast('Lançamentos apagados');
@@ -2676,10 +2733,93 @@
     });
   }
 
+  /* ---------------- backup: arquivo JSON (formato v2, o mesmo do Exportar) ---------------- */
+  function backupPayload(){
+    return {version: 2, people: state.people, cards: state.cards, transactions: state.transactions, targets: state.targets, categories: state.categories, accounts: state.accounts, investments: state.investments};
+  }
+  // suffix vazio = Exportar manual; com suffix = cópia automática antes de uma ação destrutiva
+  function downloadBackup(suffix){
+    try{
+      const data = JSON.stringify(backupPayload(), null, 2);
+      const blob = new Blob([data], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'fluxo-backup-' + (suffix ? suffix + '-' : '') + todayISO() + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    }catch(err){
+      console.error('[Fluxo] Falha ao gerar backup:', err);
+      return false;
+    }
+  }
+
+  /* ---------------- importação: validação do arquivo ----------------
+     Não altera regras: só garante que cada registro tem o formato que o app espera.
+     Registros de lançamento inválidos são separados (o usuário decide); estruturas
+     inválidas (pessoas, cartões, investimentos) recusam o arquivo inteiro. */
+  function validateBackup(data){
+    const fail = (error) => ({ ok: false, error });
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('O arquivo não tem o formato de backup do Fluxo.');
+    if (!Array.isArray(data.transactions)) return fail('O arquivo não tem a lista de lançamentos ("transactions").');
+    const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+
+    const out = { ...data };
+    if (data.people !== undefined){
+      const list = isObj(data.people) && Array.isArray(data.people.people) ? data.people.people : null;
+      if (!list || list.some(p => !isObj(p) || !isSafeId(p.id))) return fail('A lista de pessoas do arquivo está corrompida.');
+      out.people = { people: list };
+    }
+    if (data.categories !== undefined){
+      if (!isObj(data.categories)) return fail('As categorias do arquivo estão corrompidas.');
+      out.categories = {};
+      Object.entries(data.categories).forEach(([k, v]) => { if (k.trim()) out.categories[k] = typeof v === 'string' ? v : 'CONFORTO'; });
+    }
+    if (data.accounts !== undefined){
+      if (!Array.isArray(data.accounts)) return fail('As contas do arquivo estão corrompidas.');
+      out.accounts = data.accounts.filter(a => typeof a === 'string' && a.trim());
+    }
+    if (data.targets !== undefined){
+      if (!isObj(data.targets)) return fail('As metas do arquivo estão corrompidas.');
+      out.targets = {};
+      Object.entries(data.targets).forEach(([k, v]) => { const n = Number(v); out.targets[k] = Number.isFinite(n) ? n : 0; });
+    }
+    if (data.cards !== undefined){
+      if (!Array.isArray(data.cards) || data.cards.some(c => !isObj(c) || typeof c.account !== 'string')) return fail('Os cartões do arquivo estão corrompidos.');
+      out.cards = data.cards.map(c => ({ ...c, dueDay: Math.min(31, Math.max(1, parseInt(c.dueDay, 10) || 25)), holder: isSafeId(c.holder) ? c.holder : undefined }));
+    }
+    if (data.investments !== undefined){
+      const okInv = Array.isArray(data.investments) && data.investments.every(i => isObj(i) && isSafeId(i.id) && Array.isArray(i.history)
+        && i.history.every(h => isObj(h) && isISODate(h.date) && Number.isFinite(Number(h.value))));
+      if (!okInv) return fail('Os investimentos do arquivo estão corrompidos.');
+      out.investments = data.investments.map(i => ({ ...i, name: String(i.name || ''), category: String(i.category || ''), history: i.history.map(h => ({ date: h.date, value: Number(h.value) })) }));
+    }
+
+    const valid = [], skipped = [];
+    data.transactions.forEach(t => {
+      const amount = isObj(t) ? Number(t.amount) : NaN;
+      if (!isObj(t) || (t.type !== 'despesa' && t.type !== 'receita') || !isISODate(t.date) || !Number.isFinite(amount)){
+        skipped.push(t); return;
+      }
+      const txn = { ...t, amount };
+      // id vai para atributos HTML: se vier fora do padrão, ganha um novo (não é referenciado por outros registros)
+      if (!isSafeId(txn.id)) txn.id = uid();
+      if (txn.owner !== undefined && txn.owner !== null && txn.owner !== 'shared' && !isSafeId(txn.owner)) delete txn.owner;
+      ['installment', 'recurring'].forEach(k => { if (txn[k] && !isObj(txn[k])) txn[k] = null; });
+      valid.push(txn);
+    });
+    out.transactions = valid;
+    return { ok: true, data: out, skipped };
+  }
+
   /* ---------------- reset completo da base ---------------- */
   document.addEventListener('click', async (e) => {
     if (!e.target.closest('#factoryResetBtn')) return;
-    if (!confirm('Apagar TUDO (lançamentos, investimentos, categorias, contas e metas) e voltar ao padrão? Faça um Exportar antes se quiser guardar uma cópia.')) return;
+    if (!confirm('Apagar TUDO (lançamentos, investimentos, categorias, contas e metas) e voltar ao padrão? Antes disso, vamos baixar um backup com tudo o que existe hoje.')) return;
+    downloadBackup('antes-de-restaurar');
     state.transactions = [];
     state.investments = [];
     state.targets = {...DEFAULT_TARGETS};
@@ -3093,16 +3233,13 @@
     b.addEventListener('click', () => setTab(b.dataset.tab));
   });
 
-  document.getElementById('prevMonth').addEventListener('click', () => {
-    state.currentMonth.setMonth(state.currentMonth.getMonth() - 1);
-    state.currentMonth = new Date(state.currentMonth);
+  function shiftMonth(delta){
+    const d = state.currentMonth;
+    state.currentMonth = new Date(d.getFullYear(), d.getMonth() + delta, 1);
     renderAll();
-  });
-  document.getElementById('nextMonth').addEventListener('click', () => {
-    state.currentMonth.setMonth(state.currentMonth.getMonth() + 1);
-    state.currentMonth = new Date(state.currentMonth);
-    renderAll();
-  });
+  }
+  document.getElementById('prevMonth').addEventListener('click', () => shiftMonth(-1));
+  document.getElementById('nextMonth').addEventListener('click', () => shiftMonth(1));
 
   /* ---------------- extrato: editar / excluir ---------------- */
   document.getElementById('view-extrato').addEventListener('click', async (e) => {
@@ -3175,7 +3312,9 @@
   }
   // toast com botão "Desfazer" (5s)
   function undoToast(msg, onUndo){
+    if (Date.now() < saveErrorUntil) return;
     const t = document.getElementById('toast');
+    t.classList.remove('error');
     t.innerHTML = `${escapeHtml(msg)} · <button type="button" id="undoBtn" style="background:none;border:none;color:var(--accent);font-weight:600;cursor:pointer;font-family:inherit;font-size:inherit;padding:0;">Desfazer</button>`;
     t.style.pointerEvents = 'auto';
     t.classList.add('show');
@@ -3289,7 +3428,7 @@
   function populateCategorySelect(selectValue){
     const sel = document.getElementById('fCategory');
     const cats = state.formType === 'despesa' ? Object.keys(state.categories) : INCOME_CATS;
-    let html = cats.map(c => `<option value="${c}">${c}</option>`).join('');
+    let html = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
     if (state.formType === 'despesa'){
       html += `<option value="__new__">+ Nova categoria…</option>`;
     }
@@ -3312,6 +3451,14 @@
     const bucket = document.getElementById('fNewCatBucket').value;
     if (!name){
       toast('Dê um nome pra categoria');
+      return;
+    }
+    // não sobrescreve o orçamento de uma categoria que já existe: só a seleciona
+    const existing = Object.keys(state.categories).find(c => c.toLowerCase() === name.toLowerCase());
+    if (existing){
+      document.getElementById('fNewCatName').value = '';
+      populateCategorySelect(existing);
+      toast(`"${existing}" já existe e foi selecionada`);
       return;
     }
     state.categories[name] = bucket;
@@ -3710,7 +3857,57 @@
     renderPersonSwitch();
     renderAll();
     setTab(state.activeTab);
+    requestPersistentStorage();
+    watchOtherTabs();
   })();
+
+  /* ---------------- armazenamento persistente ----------------
+     Pede ao navegador para não apagar os dados do Fluxo por falta de espaço ou
+     limpeza automática. O navegador pode recusar; nada muda para o usuário. */
+  async function requestPersistentStorage(){
+    try{
+      if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())){
+        await navigator.storage.persist();
+      }
+    }catch(e){ /* não suportado */ }
+  }
+
+  /* ---------------- várias abas abertas ----------------
+     Cada aba guarda uma cópia dos dados na memória e regrava a coleção inteira ao salvar.
+     Quando outra aba salva, recarregamos daqui para não sobrescrever o que ela fez. */
+  function watchOtherTabs(){
+    let reloadTimer = null, warned = false;
+    const warnOnce = () => {
+      if (warned) return;
+      warned = true;
+      toast('O Fluxo está aberto em outra aba. Mantemos as duas em dia.');
+    };
+    window.addEventListener('storage', (e) => {
+      if (!e.key || !e.key.startsWith(DB_PREFIX) || e.key === UI_KEY) return;
+      clearTimeout(reloadTimer);
+      // várias chaves mudam juntas numa importação: recarrega uma vez só
+      reloadTimer = setTimeout(async () => {
+        await loadAll();
+        renderPersonSwitch();
+        renderAll();
+        if (state.editingId && !state.transactions.some(t => t.id === state.editingId)){
+          closeSheet();
+          toast('Este lançamento foi excluído em outra aba');
+        } else {
+          toast('Dados atualizados com as alterações da outra aba');
+        }
+        warned = true;
+      }, 150);
+    });
+    try{
+      const bc = new BroadcastChannel('fluxo-tabs');
+      bc.onmessage = (ev) => {
+        if (ev.data === 'hello') bc.postMessage('here');
+        if (ev.data === 'hello' || ev.data === 'here') warnOnce();
+      };
+      bc.postMessage('hello');
+    }catch(e){ /* BroadcastChannel indisponível: o evento storage ainda sincroniza */ }
+  }
 
 })();
 </script>
