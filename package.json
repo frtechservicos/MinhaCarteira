@@ -1,0 +1,14 @@
+{
+  "name": "fluxo",
+  "private": true,
+  "description": "Fluxo: controle financeiro pessoal. App estático, sem etapa de build. Este arquivo só serve para os testes.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "test:regression": "node tests/regression/compare.mjs",
+    "fixture": "node tests/fixtures/make-synthetic-backup.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
