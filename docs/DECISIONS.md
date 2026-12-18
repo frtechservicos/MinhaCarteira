@@ -2,6 +2,12 @@
 
 Registro no formato: contexto, decisão, consequências. As mais recentes ficam no topo.
 
+## D-005 · Módulos como scripts comuns, sem build (2026-12-18)
+
+**Contexto:** a etapa 2 separa o arquivo único em partes testáveis. ES modules (`type="module"`) exigiriam servidor (não abrem por `file://`) e, para testar no Node, um formato duplo ou um bundler. D-001 descarta etapa de build.
+**Decisão:** cada arquivo de `js/core/` é um script comum que registra funções puras em `window.Fluxo.<assunto>`. `js/app.js` continua uma IIFE e usa essas funções por meio de funções curtas com os nomes antigos. Os testes carregam os mesmos arquivos no Node (`vm.runInThisContext`), na ordem do `index.html`. Cada `<script>` e `<link>` tem `?v=AAAAMMDD` para o cache do GitHub Pages não misturar versões.
+**Consequências:** o app continua sem build e sem dependências, abre por `file://` e no GitHub Pages. A ordem dos `<script>` importa. Quem muda um arquivo de `css/` ou `js/` precisa atualizar o `?v=`. O service worker da etapa 3 terá de listar esses arquivos.
+
 ## D-004 · Backup por download antes de ações destrutivas (2026-12-07)
 
 **Contexto:** "Substituir tudo", "Apagar todos os lançamentos" e "Restaurar de fábrica" apagavam dados só com um `confirm()`. Guardar uma cópia no próprio `localStorage` dobraria o espaço usado e se perderia junto com ele.

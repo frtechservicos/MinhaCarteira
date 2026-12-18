@@ -1,6 +1,6 @@
 # Dados
 
-Última revisão: 2026-12-07.
+Última revisão: 2026-12-18.
 
 ## Formato atual (navegador)
 
@@ -16,6 +16,8 @@ Oito chaves no `localStorage`, cada uma com um JSON regravado inteiro a cada alt
 | `fluxo_v2_budget_targets` | Meta % por orçamento | `{ "FIXA": 40, … }` |
 | `fluxo_v2_investments` | Posições | `[{ id, name, category, history: [{ date, value }], createdAt }]` |
 | `fluxo_v2_ui` | Preferências de tela | `{ collapsed, viewPerson }` |
+
+As chaves e os valores padrão estão em `js/core/defaults.js`. A leitura e a gravação passam por `js/core/storage.js`.
 
 Versões até 01/10/2026 usavam chaves `fluxo_*` sem `v2`. A versão atual não as lê. Os dados antigos só entram por Exportar (no arquivo antigo) e Importar.
 
@@ -52,7 +54,7 @@ Versões até 01/10/2026 usavam chaves `fluxo_*` sem `v2`. A versão atual não 
 
 Backups automáticos usam o mesmo formato, com o motivo no nome: `fluxo-backup-antes-de-importar-…`, `…-antes-de-apagar-…`, `…-antes-de-restaurar-…`.
 
-Na importação, `validateBackup()` exige `transactions` como array. Pessoas, cartões e investimentos, quando presentes, precisam ter estrutura válida, senão o arquivo é recusado. Lançamentos sem `type`, `date` ou `amount` válidos são ignorados, e o usuário é avisado.
+Na importação, `validateBackup()` (`js/core/backup.js`) exige `transactions` como array. Pessoas, cartões e investimentos, quando presentes, precisam ter estrutura válida, senão o arquivo é recusado. Lançamentos sem `type`, `date` ou `amount` válidos são ignorados, e o usuário é avisado.
 
 ## Modelo proposto (PostgreSQL / Supabase)
 
